@@ -393,6 +393,12 @@ def test_l_lite_brief_passes():
     assert brief_gate.pre_tool_call("delegate_task", {"tasks": [lite_brief()]}) is None
 
 
+def test_l_bold_mode_line_triggers_lite():
+    brief = lite_brief()
+    brief["context"] = brief["context"].replace("MODE: read-only", "**MODE: read-only**")
+    assert brief_gate.pre_tool_call("delegate_task", {"tasks": [brief]}) is None
+
+
 def test_l_lite_brief_with_full_headers_also_passes():
     brief = example_brief()
     brief["context"] = "MODE: read-only\n" + brief["context"]
