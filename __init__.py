@@ -23,6 +23,9 @@ CONTEXT_HEADERS = (
     "REPORT",
     "DIALS",
 )
+_LITE_MODE_LINE = "MODE: read-only"
+_LITE_GOAL_HEADERS = ("TASK", "OUTCOME")
+_LITE_CONTEXT_HEADERS = ("INPUTS", "CHECKS", "REPORT")
 _KNOWN_HEADERS = frozenset(GOAL_HEADERS + CONTEXT_HEADERS)
 _ADAPTER_RE = re.compile(r"^[A-Z0-9._-][A-Z0-9._ -]* ADAPTER$")
 _TEMPLATE = os.path.expanduser(
@@ -49,6 +52,17 @@ _SKELETON = (
     "SPECIFICITY:\n"
     "HARNESS:\n"
     "ENGINEER ADAPTER (the profile name in caps)"
+)
+_LITE_SKELETON = (
+    "\nSkeleton (lite: goal, then context; each header alone on its line):\n"
+    "goal:\n"
+    "TASK\n"
+    "OUTCOME\n"
+    "context:\n"
+    "MODE: read-only\n"
+    "INPUTS\n"
+    "CHECKS\n"
+    "REPORT"
 )
 
 
@@ -82,16 +96,23 @@ def _regions(lines: list[str]) -> dict[str, tuple[int, int]]:
     return regions
 
 
+def _label_text(line: str) -> str:
+    s = line.strip()
+    if s[:1] in ("-", "*") and not s.startswith("**"):
+        s = s[1:].strip()
+    if s.startswith("**"):
+        s = s[2:].strip()
+    if s.endswith("**"):
+        s = s[:-2].strip()
+    return s
+
+
 def _has_label(lines: list[str], label: str) -> bool:
-    for line in lines:
-        s = line.strip()
-        if s[:1] in ("-", "*") and not s.startswith("**"):
-            s = s[1:].strip()
-        if s.startswith("**"):
-            s = s[2:].strip()
-        if s.startswith(label):
-            return True
-    return False
+    return any(_label_text(line).startswith(label) for line in lines)
+
+
+def _is_lite(context: str) -> bool:
+    return any(_label_text(line) == _LITE_MODE_LINE for line in context.splitlines())
 
 
 def _check_brief(
@@ -119,9 +140,11 @@ def _check_brief(
 
 def _validate_tasks(tasks: list) -> str | None:
     failures: list[str] = []
+    failing_lite: list[bool] = []
     for index, task in enumerate(tasks):
         if not isinstance(task, dict):
             failures.append(f"task[{index}]: not an object")
+            failing_lite.append(False)
             continue
         problems: list[str] = []
         profile = task.get("profile")
@@ -130,14 +153,20 @@ def _validate_tasks(tasks: list) -> str | None:
             adapter = None
         else:
             adapter = f"{profile.strip().upper()} ADAPTER"
+        context = task.get("context")
+        lite = isinstance(context, str) and _is_lite(context)
         goal = task.get("goal")
         if not isinstance(goal, str) or not goal.strip():
             problems.append("goal: missing or not a non-empty string")
         else:
-            problems.extend(_check_brief("goal", goal, GOAL_HEADERS, ()))
-        context = task.get("context")
+            goal_headers = _LITE_GOAL_HEADERS if lite else GOAL_HEADERS
+            problems.extend(_check_brief("goal", goal, goal_headers, ()))
         if not isinstance(context, str) or not context.strip():
             problems.append("context: missing or not a non-empty string")
+        elif lite:
+            problems.extend(
+                _check_brief("context", context, _LITE_CONTEXT_HEADERS, ())
+            )
         else:
             required = CONTEXT_HEADERS + ((adapter,) if adapter else ())
             problems.extend(
@@ -150,14 +179,21 @@ def _validate_tasks(tasks: list) -> str | None:
             )
         if problems:
             failures.append(f"task[{index}]: " + "; ".join(problems))
+            failing_lite.append(lite)
     if not failures:
         return None
+    if all(failing_lite):
+        skeletons = _LITE_SKELETON
+    elif any(failing_lite):
+        skeletons = _SKELETON + _LITE_SKELETON
+    else:
+        skeletons = _SKELETON
     return (
         "brief-gate blocked delegate_task: brief does not follow the delegation-brief-craft schema.\n"
         + "\n".join(failures)
         + f"\nTemplate: {_TEMPLATE} (other profiles: the matching template in the same references/ directory).\n"
         + "Rewrite each failing brief in this schema, then call delegate_task again."
-        + _SKELETON
+        + skeletons
     )
 
 

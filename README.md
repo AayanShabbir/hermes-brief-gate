@@ -12,6 +12,8 @@ never stops all delegation.
 Only the shape of a brief is checked, not its content. It registers one hook,
 `pre_tool_call`, and no tools.
 
+A brief whose `context` has the line `MODE: read-only` uses the lite form: only `TASK` and `OUTCOME` in `goal`, and `INPUTS`, `CHECKS` and `REPORT` in `context`. Lite is only for tasks that change no files outside scratch.
+
 ## Install
 
 Enable `brief-gate` in your Hermes `config.yaml` under `plugins.enabled`.

@@ -374,3 +374,108 @@ def test_k_skill_has_goal_versus_context_split_section():
     assert "context" in section.lower()
     assert "TASK" in section
     assert "SCOPE" in section
+
+
+def lite_brief():
+    return {
+        "profile": "engineer",
+        "goal": "TASK\nfind the slow test\nOUTCOME\nlist of slow tests",
+        "context": (
+            "MODE: read-only\n"
+            "INPUTS\ntests/\n"
+            "CHECKS\npytest --durations=10\n"
+            "REPORT\nslowest tests"
+        ),
+    }
+
+
+def test_l_lite_brief_passes():
+    assert brief_gate.pre_tool_call("delegate_task", {"tasks": [lite_brief()]}) is None
+
+
+def test_l_lite_brief_with_full_headers_also_passes():
+    brief = example_brief()
+    brief["context"] = "MODE: read-only\n" + brief["context"]
+    assert brief_gate.pre_tool_call("delegate_task", {"tasks": [brief]}) is None
+
+
+@pytest.mark.parametrize(
+    "missing,section",
+    [
+        ("TASK", "goal"),
+        ("OUTCOME", "goal"),
+        ("INPUTS", "context"),
+        ("CHECKS", "context"),
+        ("REPORT", "context"),
+    ],
+)
+def test_l_lite_missing_each_required_header_is_blocked(missing, section):
+    brief = lite_brief()
+    lines = brief[section].splitlines()
+    idx = lines.index(missing)
+    end = idx + 1
+    while end < len(lines) and lines[end] not in (
+        "TASK", "OUTCOME", "INPUTS", "CHECKS", "REPORT", "MODE: read-only",
+    ):
+        end += 1
+    brief[section] = "\n".join(lines[:idx] + lines[end:])
+    result = brief_gate.pre_tool_call("delegate_task", {"tasks": [brief]})
+    assert result["action"] == "block"
+    msg = result["message"]
+    assert missing in msg
+    assert "MODE: read-only" in msg
+
+
+def test_l_mode_line_in_goal_does_not_trigger_lite():
+    brief = lite_brief()
+    brief["goal"] = "MODE: read-only\n" + brief["goal"]
+    brief["context"] = brief["context"].replace("MODE: read-only\n", "")
+    result = brief_gate.pre_tool_call("delegate_task", {"tasks": [brief]})
+    assert result["action"] == "block"
+    assert "SCOPE" in result["message"]
+
+
+def test_l_inline_mode_line_does_not_trigger_lite():
+    brief = lite_brief()
+    brief["context"] = brief["context"].replace(
+        "MODE: read-only", "MODE: read-only foo"
+    )
+    result = brief_gate.pre_tool_call("delegate_task", {"tasks": [brief]})
+    assert result["action"] == "block"
+    assert "SCOPE" in result["message"]
+
+
+def test_l_full_brief_message_still_uses_full_skeleton():
+    msg = brief_gate.pre_tool_call("delegate_task", astra_args())["message"]
+    assert "DIALS" in msg
+    assert "MODE: read-only" not in msg
+
+
+def test_l_lite_block_message_has_short_skeleton():
+    brief = lite_brief()
+    brief["context"] = brief["context"].replace("CHECK" + "S\n", "")
+    msg = brief_gate.pre_tool_call("delegate_task", {"tasks": [brief]})["message"]
+    assert "CHECKS" in msg
+    assert "DIALS" not in msg
+    skeleton = msg[msg.lower().index("skeleton"):]
+    assert len(skeleton) < 400
+    assert "<" not in skeleton
+    assert ">" not in skeleton
+    assert "MODE: read-only" in skeleton
+    lines = skeleton.splitlines()
+    for header in ("TASK", "OUTCOME", "INPUTS", "CHECKS", "REPORT"):
+        assert header in lines
+
+
+def test_l_mixed_message_prints_both_skeletons_once():
+    good_full_fail = example_brief()
+    good_full_fail["context"] = good_full_fail["context"].replace(
+        "SPECIFICITY: step-level\n", ""
+    )
+    lite_fail = lite_brief()
+    lite_fail["context"] = lite_fail["context"].replace("REPORT\nslowest tests", "")
+    args = {"tasks": [good_full_fail, lite_fail]}
+    msg = brief_gate.pre_tool_call("delegate_task", args)["message"]
+    assert msg.count("Skeleton") == 2
+    assert "ENGINEER ADAPTER" in msg
+    assert "MODE: read-only" in msg
