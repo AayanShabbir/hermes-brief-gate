@@ -1,5 +1,5 @@
 name: brief-gate
-version: 1.0.0
+version: 1.1.0
 author: Aayan
 description: Blocks delegate_task calls whose task briefs do not follow the delegation-brief-craft slot schema.
 provides_tools: []

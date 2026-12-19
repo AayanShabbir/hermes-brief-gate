@@ -33,6 +33,12 @@ CHECKS
 Each header must be alone on its line.
 Do not put one-line `TASK 01: ...` strings in `goal` or put task headers in `context`.
 
+## Read-only short form
+
+For tasks that change no files outside scratch, put `MODE: read-only` alone in `context` and keep only `TASK` and `OUTCOME` in `goal`, `INPUTS`, `CHECKS` and `REPORT` in `context`.
+Lite is only for read-only tasks: a write task must use the full form, never `MODE: read-only`.
+
+
 ## When to Use
 
 - Composing any task prompt passed to `delegate_task` (`tasks=[{"goal": ..., ...}]`).
